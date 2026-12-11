@@ -1,6 +1,6 @@
 import unittest
 from datetime import datetime
-from unittest import TestCase
+from unittest import TestCase, mock
 
 import boto3
 from const.metastore import DataColumn, DataTable
@@ -52,6 +52,21 @@ TABLE_INPUT_A_1 = {
         {"Name": "partition_hour", "Type": "string"},
     ],
 }
+
+# Table as Glue returns it for Iceberg tables: no PartitionKeys field
+TABLE_NAME_ICEBERG = "table_iceberg"
+TABLE_ICEBERG = {
+    "Name": TABLE_NAME_ICEBERG,
+    "TableType": "EXTERNAL_TABLE",
+    "StorageDescriptor": {
+        "Columns": [
+            {"Name": "col_a", "Type": "string", "Comment": "string"},
+            {"Name": "col_b", "Type": "string"},
+        ],
+        "Location": f"s3://mybucket/{DB_NAME_A}/{TABLE_NAME_ICEBERG}",
+    },
+}
+
 PARTITION_INPUT_A_1 = {"Values": ["2021-01-01", "15"]}
 PARTITION_INPUT_A_2 = {"Values": ["2021-03-03", "20"]}
 PARTITION_INPUT_A_3 = {"Values": ["2021-03-03", "22"]}
@@ -255,3 +270,32 @@ class GlueDataCatalogLoaderTestCase(TestCase):
             DB_NAME_A, TABLE_NAME_A_1, conditions
         )
         self.assertEqual(result_partitions, expected_partitions)
+
+
+class GlueDataCatalogLoaderNoPartitionKeysTestCase(TestCase):
+    def setUp(self) -> None:
+        self.loader = GlueDataCatalogLoader(METASTORE_DICT)
+        self.boto_client = mock.MagicMock()
+        self.boto_client.get_table.return_value = {"Table": TABLE_ICEBERG}
+        self.loader.glue_client._glue_client = self.boto_client
+
+    def test_get_table_and_columns(self):
+        result_table, result_columns = self.loader.get_table_and_columns(
+            DB_NAME_A, TABLE_NAME_ICEBERG
+        )
+
+        self.assertEqual(result_table.name, TABLE_NAME_ICEBERG)
+        self.assertEqual(result_table.partitions, [])
+        self.assertEqual(
+            result_columns,
+            [
+                DataColumn("col_a", "string", "string"),
+                DataColumn("col_b", "string", None),
+            ],
+        )
+
+    def test_get_partitions(self):
+        result_partitions = self.loader.get_partitions(DB_NAME_A, TABLE_NAME_ICEBERG)
+
+        self.assertEqual(result_partitions, [])
+        self.boto_client.get_paginator.assert_not_called()

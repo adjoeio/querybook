@@ -127,6 +127,9 @@ class GlueDataCatalogClient:
 
         table = self.get_table(db_name, tb_name)
         partition_keys = table.get("Table").get("PartitionKeys")
+        if not partition_keys:
+            return []
+
         partition_key_names = [
             partition_key.get("Name") for partition_key in partition_keys
         ]
